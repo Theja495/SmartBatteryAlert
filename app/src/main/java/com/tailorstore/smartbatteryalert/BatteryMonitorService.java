@@ -16,42 +16,54 @@ public class BatteryMonitorService extends Service {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private WindowManager window;
     private View overlayView;
+    private ToneGenerator alarmTone;
+    private boolean alarmRunning=false;
+    private int activeAlertId=0;
     private boolean wasCharging=false;
-    // Re-check frequently during the first two minutes after boot/service restart.
     private long bootWarmupUntil;
+
+    private final Runnable alarmLoop=new Runnable(){
+        @Override public void run(){
+            if(!alarmRunning || alarmTone==null)return;
+            try { alarmTone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1300); }
+            catch(Exception ignored){}
+            handler.postDelayed(this,1700);
+        }
+    };
 
     private final Runnable poll=new Runnable(){
         public void run(){
-            boolean batteryReady = checkBattery();
+            boolean batteryReady=checkBattery();
             long delay;
-            if (!batteryReady) delay = 3_000;
-            else if (SystemClock.elapsedRealtime() < bootWarmupUntil) delay = 5_000;
-            else delay = 60_000;
-            handler.postDelayed(this, delay);
+            if(!batteryReady)delay=3_000;
+            else if(SystemClock.elapsedRealtime()<bootWarmupUntil)delay=5_000;
+            else delay=60_000;
+            handler.postDelayed(this,delay);
         }
     };
 
     @Override public void onCreate(){
         super.onCreate();
         createChannel();
-        startForeground(NOTIFY_ID, notification("Battery monitoring is active"));
+        startForeground(NOTIFY_ID,notification("Battery monitoring is active"));
         window=(WindowManager)getSystemService(WINDOW_SERVICE);
-        Intent sticky = registerReceiver(batteryEvents,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        wasCharging = isCharging(sticky);
-        bootWarmupUntil = SystemClock.elapsedRealtime() + 120_000;
+        Intent sticky=registerReceiver(batteryEvents,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        wasCharging=isCharging(sticky);
+        bootWarmupUntil=SystemClock.elapsedRealtime()+120_000;
         checkBattery();
         handler.postDelayed(poll,3_000);
     }
 
     private final BroadcastReceiver batteryEvents=new BroadcastReceiver(){
-        @Override public void onReceive(Context c,Intent i){ checkBattery(); }
+        @Override public void onReceive(Context c,Intent i){checkBattery();}
     };
 
-    private boolean isCharging(Intent i) {
-        if (i == null) return false;
+    private boolean isCharging(Intent i){
+        if(i==null)return false;
         int status=i.getIntExtra("status",-1);
-        return status==2 || status==5;
+        return status==2||status==5;
     }
+
     private void createChannel(){
         if(Build.VERSION.SDK_INT>=26){
             NotificationChannel ch=new NotificationChannel(CHANNEL,"Battery alerts",NotificationManager.IMPORTANCE_HIGH);
@@ -59,52 +71,134 @@ public class BatteryMonitorService extends Service {
             ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(ch);
         }
     }
+
+    private Notification.Builder notificationBuilder(String text){
+        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+        return b.setSmallIcon(android.R.drawable.ic_lock_idle_charging)
+            .setContentTitle("Smart Battery Alert").setContentText(text);
+    }
+
     private Notification notification(String text){
-        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-        return b.setSmallIcon(android.R.drawable.ic_lock_idle_charging).setContentTitle("Smart Battery Alert").setContentText(text).setOngoing(true).build();
+        return notificationBuilder(text).setOngoing(true).build();
     }
-    private void notifyAlert(String title,String msg,int id,int tone){
-        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-        b.setSmallIcon(android.R.drawable.ic_lock_idle_charging).setContentTitle(title).setContentText(msg)
-            .setStyle(new Notification.BigTextStyle().bigText(msg)).setAutoCancel(true);
-        ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(id,b.build());
-        playTone(tone);
+
+    private void notifyAlert(String title,String msg,int id){
+        activeAlertId=id;
+        startAlarm();
         showOverlay(title,msg);
+
+        Intent dismiss=new Intent(this,AlarmControlReceiver.class);
+        dismiss.setAction(AlarmControlReceiver.ACTION_DISMISS_ALARM);
+        PendingIntent dismissPending=PendingIntent.getBroadcast(this, id, dismiss,
+            PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
+
+        Notification n=notificationBuilder(title+" — "+msg)
+            .setStyle(new Notification.BigTextStyle().bigText(msg))
+            .setOngoing(true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Dismiss alarm",dismissPending)
+            .build();
+        ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(id,n);
     }
-    private void playTone(int tone) {
-        android.content.SharedPreferences p=getSharedPreferences("settings",0);
-        if(!p.getBoolean("sound",true)) return;
-        int volume=p.getInt("volume",80);
-        if(volume<=0)return;
-        try {
-            ToneGenerator generator=new ToneGenerator(AudioManager.STREAM_NOTIFICATION,volume);
-            generator.startTone(tone,650);
-            handler.postDelayed(generator::release,900);
-        } catch(Exception ignored) {}
+
+    private void startAlarm(){
+        if(alarmRunning)return;
+        int volume=getSharedPreferences("settings",0).getInt("volume",80);
+        if(!getSharedPreferences("settings",0).getBoolean("sound",true)||volume<=0)return;
+        try{
+            alarmTone=new ToneGenerator(AudioManager.STREAM_ALARM,volume);
+            alarmRunning=true;
+            alarmLoop.run();
+        }catch(Exception e){stopAlarm();}
+    }
+
+    private void stopAlarm(){
+        alarmRunning=false;
+        handler.removeCallbacks(alarmLoop);
+        if(alarmTone!=null){
+            try{alarmTone.stopTone();alarmTone.release();}catch(Exception ignored){}
+            alarmTone=null;
+        }
     }
 
     private void showOverlay(String title,String msg){
         if(!getSharedPreferences("settings",0).getBoolean("overlay",false) ||
-            (Build.VERSION.SDK_INT>=23 && !Settings.canDrawOverlays(this)) || window==null)return;
-        try {
+            (Build.VERSION.SDK_INT>=23&&!Settings.canDrawOverlays(this)) || window==null)return;
+        try{
             dismissOverlay();
-            LinearLayout box=new LinearLayout(this); box.setOrientation(1); box.setPadding(28,24,28,24);
-            box.setBackgroundColor(0xff263238);
-            TextView t=new TextView(this);t.setText(title);t.setTextColor(0xffffffff);t.setTextSize(20);box.addView(t);
-            TextView m=new TextView(this);m.setText(msg);m.setTextColor(0xffffffff);m.setTextSize(16);box.addView(m);
-            Button close=new Button(this);close.setText("Dismiss");box.addView(close);
-            close.setOnClickListener(v->dismissOverlay());
+            FrameLayout backdrop=new FrameLayout(this);
+            backdrop.setBackgroundColor(0xdd000000);
+
+            LinearLayout panel=new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setGravity(Gravity.CENTER_HORIZONTAL);
+            panel.setPadding(32,36,32,36);
+            panel.setBackgroundColor(0xff183b2b);
+
+            TextView heading=new TextView(this);
+            heading.setText(title);
+            heading.setTextColor(0xffffffff);
+            heading.setTextSize(27);
+            heading.setGravity(Gravity.CENTER);
+            panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+
+            TextView message=new TextView(this);
+            message.setText(msg);
+            message.setTextColor(0xffffffff);
+            message.setTextSize(21);
+            message.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams messageParams=new LinearLayout.LayoutParams(-1,0,1);
+            messageParams.topMargin=24;
+            messageParams.bottomMargin=24;
+            panel.addView(message,messageParams);
+
+            TextView ringing=new TextView(this);
+            ringing.setText("ALARM RINGING — DISMISS TO STOP");
+            ringing.setTextColor(0xffffe082);
+            ringing.setTextSize(15);
+            ringing.setGravity(Gravity.CENTER);
+            panel.addView(ringing,new LinearLayout.LayoutParams(-1,-2));
+
+            Button close=new Button(this);
+            close.setText("DISMISS ALARM");
+            close.setTextSize(19);
+            LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(-1,64);
+            buttonParams.topMargin=28;
+            panel.addView(close,buttonParams);
+            close.setOnClickListener(v->dismissCurrentAlert());
+
+            FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                (int)(getResources().getDisplayMetrics().heightPixels*0.58f),
+                Gravity.CENTER);
+            int margin=(int)(24*getResources().getDisplayMetrics().density);
+            panelParams.setMargins(margin,margin,margin,margin);
+            backdrop.addView(panel,panelParams);
+
             int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
-            WindowManager.LayoutParams lp=new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE |
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,PixelFormat.TRANSLUCENT);
-            lp.gravity=Gravity.TOP;
-            overlayView=box;window.addView(box,lp);
-            handler.postDelayed(()->dismissOverlay(),15_000);
-        } catch(Exception ignored){}
+            int flags=WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON |
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON |
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED;
+            WindowManager.LayoutParams lp=new WindowManager.LayoutParams(-1,-1,type,flags,PixelFormat.TRANSLUCENT);
+            lp.gravity=Gravity.CENTER;
+            overlayView=backdrop;
+            window.addView(backdrop,lp);
+        }catch(Exception ignored){}
     }
+
     private void dismissOverlay(){
-        if(overlayView!=null && window!=null){try{window.removeView(overlayView);}catch(Exception ignored){} overlayView=null;}
+        if(overlayView!=null&&window!=null){
+            try{window.removeView(overlayView);}catch(Exception ignored){}
+            overlayView=null;
+        }
+    }
+
+    private void dismissCurrentAlert(){
+        stopAlarm();
+        dismissOverlay();
+        if(activeAlertId!=0){
+            ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).cancel(activeAlertId);
+            activeAlertId=0;
+        }
     }
 
     private boolean checkBattery(){
@@ -114,26 +208,22 @@ public class BatteryMonitorService extends Service {
         int level=scale>0?raw*100/scale:raw;
         boolean charging=isCharging(i);
         android.content.SharedPreferences p=getSharedPreferences("settings",0);
-        int low=p.getInt("low",20), critical=p.getInt("critical",10), full=p.getInt("full",100);
+        int low=p.getInt("low",20),critical=p.getInt("critical",10),full=p.getInt("full",100);
 
-        // A newly connected charger begins a fresh alert cycle.
-        if(charging && !wasCharging){
+        if(charging&&!wasCharging){
             p.edit().putBoolean("low_sent",false).putBoolean("critical_sent",false).putBoolean("full_sent",false).apply();
         }
 
-        if(p.getBoolean("alerts",true) && level>=0){
-            if(!charging && level<=critical && !p.getBoolean("critical_sent",false)){
-                notifyAlert("Critical battery ("+level+"%)","Critical battery level. Please connect the charger.",
-                    703,ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD);
+        if(p.getBoolean("alerts",true)&&level>=0){
+            if(!charging&&level<=critical&&!p.getBoolean("critical_sent",false)){
+                notifyAlert("Critical battery ("+level+"%)","Critical battery level. Please connect the charger.",703);
                 p.edit().putBoolean("critical_sent",true).putBoolean("low_sent",true).apply();
-            } else if(!charging && level<=low && !p.getBoolean("low_sent",false)){
-                notifyAlert("Low battery ("+level+"%)","Battery is low. Please connect the charger.",
-                    702,ToneGenerator.TONE_PROP_BEEP);
+            }else if(!charging&&level<=low&&!p.getBoolean("low_sent",false)){
+                notifyAlert("Low battery ("+level+"%)","Battery is low. Please connect the charger.",702);
                 p.edit().putBoolean("low_sent",true).apply();
             }
-            if(charging && level>=full && !p.getBoolean("full_sent",false)){
-                notifyAlert("Battery Fully Charged!","Battery Fully Charged! Please Disconnect Charger.",
-                    704,ToneGenerator.TONE_PROP_ACK);
+            if(charging&&level>=full&&!p.getBoolean("full_sent",false)){
+                notifyAlert("Battery Fully Charged!","Battery Fully Charged! Please Disconnect Charger.",704);
                 p.edit().putBoolean("full_sent",true).apply();
             }
         }
@@ -142,7 +232,18 @@ public class BatteryMonitorService extends Service {
         return true;
     }
 
-    @Override public int onStartCommand(Intent i,int flags,int startId){ return START_STICKY; }
-    @Override public void onDestroy(){handler.removeCallbacks(poll);try{unregisterReceiver(batteryEvents);}catch(Exception ignored){} dismissOverlay();super.onDestroy();}
+    @Override public int onStartCommand(Intent i,int flags,int startId){
+        if(i!=null&&AlarmControlReceiver.ACTION_DISMISS_ALARM.equals(i.getAction()))dismissCurrentAlert();
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy(){
+        handler.removeCallbacks(poll);
+        stopAlarm();
+        try{unregisterReceiver(batteryEvents);}catch(Exception ignored){}
+        dismissOverlay();
+        super.onDestroy();
+    }
+
     @Override public IBinder onBind(Intent i){return null;}
 }
