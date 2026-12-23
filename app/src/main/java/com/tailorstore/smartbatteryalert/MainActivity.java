@@ -51,6 +51,21 @@ public class MainActivity extends Activity {
         });
 
         overlay = new CheckBox(this); overlay.setText("Show popup over other apps"); root.addView(overlay);
+        Button test = new Button(this); test.setText("TEST ALERT (Sound + Notification + Popup)"); root.addView(test);
+        test.setOnClickListener(v -> {
+            Intent testIntent = new Intent(this, BatteryMonitorService.class);
+            testIntent.setAction(BatteryMonitorService.ACTION_TEST_ALERT);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(testIntent); else startService(testIntent);
+        });
+
+        Button reset = new Button(this); reset.setText("Reset alert history"); root.addView(reset);
+        reset.setOnClickListener(v -> {
+            Intent resetIntent = new Intent(this, BatteryMonitorService.class);
+            resetIntent.setAction(BatteryMonitorService.ACTION_RESET_ALERTS);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(resetIntent); else startService(resetIntent);
+            Toast.makeText(this, "Alert history reset", Toast.LENGTH_SHORT).show();
+        });
+
         Button save = new Button(this); save.setText("Save settings"); root.addView(save);
         save.setOnClickListener(v -> {
             int lowValue = number(low,20), criticalValue = number(critical,10), fullValue = number(full,100);
