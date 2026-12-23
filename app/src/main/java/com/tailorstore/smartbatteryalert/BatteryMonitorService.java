@@ -13,6 +13,8 @@ import android.widget.*;
 public class BatteryMonitorService extends Service {
     private static final String CHANNEL="battery_alerts";
     private static final int NOTIFY_ID=701;
+    public static final String ACTION_TEST_ALERT="com.tailorstore.smartbatteryalert.TEST_ALERT";
+    public static final String ACTION_RESET_ALERTS="com.tailorstore.smartbatteryalert.RESET_ALERTS";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private WindowManager window;
     private View overlayView;
@@ -233,7 +235,15 @@ public class BatteryMonitorService extends Service {
     }
 
     @Override public int onStartCommand(Intent i,int flags,int startId){
-        if(i!=null&&AlarmControlReceiver.ACTION_DISMISS_ALARM.equals(i.getAction()))dismissCurrentAlert();
+        if(i!=null){
+            if(AlarmControlReceiver.ACTION_DISMISS_ALARM.equals(i.getAction())) dismissCurrentAlert();
+            else if(ACTION_TEST_ALERT.equals(i.getAction())) notifyAlert("Test Alert","Smart Battery Alert test notification. Press Dismiss alarm to stop.",705);
+            else if(ACTION_RESET_ALERTS.equals(i.getAction())){
+                getSharedPreferences("settings",0).edit()
+                    .putBoolean("low_sent",false).putBoolean("critical_sent",false).putBoolean("full_sent",false).apply();
+                checkBattery();
+            }
+        }
         return START_STICKY;
     }
 
