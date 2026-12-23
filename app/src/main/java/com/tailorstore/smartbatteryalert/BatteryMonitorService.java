@@ -212,8 +212,14 @@ public class BatteryMonitorService extends Service {
         android.content.SharedPreferences p=getSharedPreferences("settings",0);
         int low=p.getInt("low",20),critical=p.getInt("critical",10),full=p.getInt("full",100);
 
+        // Re-arm low/critical alerts whenever the charger is connected.
         if(charging&&!wasCharging){
             p.edit().putBoolean("low_sent",false).putBoolean("critical_sent",false).putBoolean("full_sent",false).apply();
+        }
+        // On unplug, evaluate the current level as a fresh on-battery condition.
+        // This guarantees an immediate low alert when unplugged at/below the low threshold.
+        if(!charging&&wasCharging){
+            p.edit().putBoolean("low_sent",false).putBoolean("critical_sent",false).apply();
         }
 
         if(p.getBoolean("alerts",true)&&level>=0){
