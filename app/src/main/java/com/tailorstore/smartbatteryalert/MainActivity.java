@@ -8,9 +8,10 @@ import android.view.*;
 import android.widget.*;
 
 public class MainActivity extends Activity {
-    private TextView level, state, temp, health, source;
+    private TextView level, state, temp, health, source, volumeLabel;
     private EditText low, critical, full;
-    private CheckBox overlay;
+    private CheckBox overlay, alertsEnabled, soundEnabled;
+    private SeekBar volumeBar;
     private final BroadcastReceiver updates = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { refresh(); }
     };
@@ -18,7 +19,8 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         buildUi();
-        startService(new Intent(this, BatteryMonitorService.class));
+        Intent service = new Intent(this, BatteryMonitorService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service); else startService(service);
         registerReceiver(updates, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         refresh();
     }
@@ -33,26 +35,50 @@ public class MainActivity extends Activity {
         temp = addText(root, "Temperature: --", 16);
         health = addText(root, "Health: --", 16);
         source = addText(root, "Power source: --", 16);
-        addText(root, "Alert thresholds (%)", 20);
-        low = addEdit(root, "Low battery", "20");
-        critical = addEdit(root, "Critical battery", "10");
-        full = addEdit(root, "Full battery", "100");
+        addText(root, "Alert settings", 20);
+        low = addEdit(root, "Low battery (%)", "20");
+        critical = addEdit(root, "Critical battery (%)", "10");
+        full = addEdit(root, "Full battery (%)", "100");
+
+        alertsEnabled = new CheckBox(this); alertsEnabled.setText("Enable battery alerts"); root.addView(alertsEnabled);
+        soundEnabled = new CheckBox(this); soundEnabled.setText("Enable alert sounds"); root.addView(soundEnabled);
+        volumeLabel = addText(root, "Alert volume: 80%", 15);
+        volumeBar = new SeekBar(this); volumeBar.setMax(100); root.addView(volumeBar);
+        volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) { volumeLabel.setText("Alert volume: " + value + "%"); }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+
         overlay = new CheckBox(this); overlay.setText("Show popup over other apps"); root.addView(overlay);
         Button save = new Button(this); save.setText("Save settings"); root.addView(save);
         save.setOnClickListener(v -> {
+            int lowValue = number(low,20), criticalValue = number(critical,10), fullValue = number(full,100);
+            if (criticalValue >= lowValue) {
+                criticalValue = Math.max(1, lowValue - 1);
+                critical.setText(String.valueOf(criticalValue));
+            }
             getSharedPreferences("settings",0).edit()
-                .putInt("low", number(low,20)).putInt("critical",number(critical,10))
-                .putInt("full",number(full,100)).putBoolean("overlay",overlay.isChecked()).apply();
+                .putInt("low", lowValue).putInt("critical", criticalValue).putInt("full", fullValue)
+                .putBoolean("alerts", alertsEnabled.isChecked())
+                .putBoolean("sound", soundEnabled.isChecked())
+                .putInt("volume", volumeBar.getProgress())
+                .putBoolean("overlay", overlay.isChecked()).apply();
             Toast.makeText(this,"Settings saved",Toast.LENGTH_SHORT).show();
-            if (overlay.isChecked() && !Settings.canDrawOverlays(this)) {
+            if (overlay.isChecked() && Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     android.net.Uri.parse("package:"+getPackageName())));
             }
         });
+
         android.content.SharedPreferences p=getSharedPreferences("settings",0);
         low.setText(String.valueOf(p.getInt("low",20)));
         critical.setText(String.valueOf(p.getInt("critical",10)));
         full.setText(String.valueOf(p.getInt("full",100)));
+        alertsEnabled.setChecked(p.getBoolean("alerts",true));
+        soundEnabled.setChecked(p.getBoolean("sound",true));
+        volumeBar.setProgress(p.getInt("volume",80));
+        volumeLabel.setText("Alert volume: " + volumeBar.getProgress() + "%");
         overlay.setChecked(p.getBoolean("overlay",false));
         setContentView(scroll);
     }
@@ -63,7 +89,10 @@ public class MainActivity extends Activity {
     private EditText addEdit(LinearLayout p,String hint,String value) {
         EditText e=new EditText(this); e.setSingleLine(true); e.setHint(hint); e.setInputType(2); e.setText(value); p.addView(e); return e;
     }
-    private int number(EditText e,int fallback) { try { int n=Integer.parseInt(e.getText().toString()); return Math.max(1,Math.min(100,n)); } catch(Exception ex){ return fallback; } }
+    private int number(EditText e,int fallback) {
+        try { int n=Integer.parseInt(e.getText().toString()); return Math.max(1,Math.min(100,n)); }
+        catch(Exception ex){ return fallback; }
+    }
 
     private void refresh() {
         Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
