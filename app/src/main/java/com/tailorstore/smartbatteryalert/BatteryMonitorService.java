@@ -17,8 +17,19 @@ public class BatteryMonitorService extends Service {
     private WindowManager window;
     private View overlayView;
     private boolean wasCharging=false;
+    // Re-check frequently during the first two minutes after boot/service restart.
+    private long bootWarmupUntil;
 
-    private final Runnable poll=new Runnable(){ public void run(){ checkBattery(); handler.postDelayed(this,60_000); } };
+    private final Runnable poll=new Runnable(){
+        public void run(){
+            boolean batteryReady = checkBattery();
+            long delay;
+            if (!batteryReady) delay = 3_000;
+            else if (SystemClock.elapsedRealtime() < bootWarmupUntil) delay = 5_000;
+            else delay = 60_000;
+            handler.postDelayed(this, delay);
+        }
+    };
 
     @Override public void onCreate(){
         super.onCreate();
@@ -27,8 +38,9 @@ public class BatteryMonitorService extends Service {
         window=(WindowManager)getSystemService(WINDOW_SERVICE);
         Intent sticky = registerReceiver(batteryEvents,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         wasCharging = isCharging(sticky);
+        bootWarmupUntil = SystemClock.elapsedRealtime() + 120_000;
         checkBattery();
-        handler.postDelayed(poll,60_000);
+        handler.postDelayed(poll,3_000);
     }
 
     private final BroadcastReceiver batteryEvents=new BroadcastReceiver(){
@@ -95,9 +107,9 @@ public class BatteryMonitorService extends Service {
         if(overlayView!=null && window!=null){try{window.removeView(overlayView);}catch(Exception ignored){} overlayView=null;}
     }
 
-    private void checkBattery(){
+    private boolean checkBattery(){
         Intent i=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if(i==null)return;
+        if(i==null)return false;
         int raw=i.getIntExtra("level",-1),scale=i.getIntExtra("scale",100);
         int level=scale>0?raw*100/scale:raw;
         boolean charging=isCharging(i);
@@ -127,6 +139,7 @@ public class BatteryMonitorService extends Service {
         }
         wasCharging=charging;
         startForeground(NOTIFY_ID,notification("Battery "+level+"% · "+(charging?"Charging":"On battery")));
+        return true;
     }
 
     @Override public int onStartCommand(Intent i,int flags,int startId){ return START_STICKY; }
