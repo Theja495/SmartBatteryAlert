@@ -35,6 +35,14 @@ public class MainActivity extends Activity {
         temp = addText(root, "Temperature: --", 16);
         health = addText(root, "Health: --", 16);
         source = addText(root, "Power source: --", 16);
+
+        addText(root, "Device Management", 20);
+        addText(root, "Device ID: " + DeviceIdentity.getId(this), 13);
+        addText(root, "Model: " + DeviceIdentity.getModel(), 15);
+        addText(root, DeviceIdentity.getAndroidVersion(), 15);
+        addText(root, "Enrollment: " + DeviceIdentity.getEnrollmentMode(this), 15);
+        addText(root, "Management server: Not configured yet", 14);
+
         addText(root, "Alert settings", 20);
         low = addEdit(root, "Low battery (%)", "20");
         critical = addEdit(root, "Critical battery (%)", "10");
