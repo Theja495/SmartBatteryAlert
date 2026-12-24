@@ -133,7 +133,7 @@ public class BatteryMonitorService extends Service {
             LinearLayout panel=new LinearLayout(this);
             panel.setOrientation(LinearLayout.VERTICAL);
             panel.setGravity(Gravity.CENTER_HORIZONTAL);
-            panel.setPadding(32,36,32,36);
+            panel.setPadding(24,24,24,24);
             panel.setBackgroundColor(0xff183b2b);
 
             TextView heading=new TextView(this);
@@ -164,15 +164,15 @@ public class BatteryMonitorService extends Service {
             close.setText("DISMISS ALARM");
             close.setTextSize(19);
             LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(-1,64);
-            buttonParams.topMargin=28;
+            buttonParams.topMargin=16;
             panel.addView(close,buttonParams);
             close.setOnClickListener(v->dismissCurrentAlert());
 
             FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                (int)(getResources().getDisplayMetrics().heightPixels*0.58f),
+                (int)(getResources().getDisplayMetrics().heightPixels*0.72f),
                 Gravity.CENTER);
-            int margin=(int)(24*getResources().getDisplayMetrics().density);
+            int margin=(int)(12*getResources().getDisplayMetrics().density);
             panelParams.setMargins(margin,margin,margin,margin);
             backdrop.addView(panel,panelParams);
 
