@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info:
+  title: Smart Battery Alert Device Management API
+  version: 1.0.0
+  description: |
+    Initial device enrollment and heartbeat contract for mixed Android 7–12 tablet fleets.
+    All endpoints must be served over HTTPS. Device tokens are issued once during enrollment
+    and stored hashed by the server. Never put tokens or enrollment codes in logs.
+servers:
+  - url: https://YOUR-MANAGEMENT-HOST/api/v1
+    description: Replace with the deployed Laravel API base URL.
+tags:
+  - name: Enrollment
+  - name: Device heartbeat
+paths:
+  /devices/enroll:
+    post:
+      tags: [Enrollment]
+      summary: Enroll a tablet using a one-time administrator-generated code
+      operationId: enrollDevice
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentRequest'
+            example:
+              enrollmentCode: "ONE-TIME-CODE"
+              deviceId: "6c0f7f55-8c52-4e58-a93e-8c5c2d1c1b18"
+              manufacturer: "HUAWEI"
+              model: "AGS-L09"
+              androidRelease: "7.0"
+              sdkInt: 24
+              appVersion: "1.0"
+      responses:
+        '201':
+          description: Device enrolled. The access token is shown only once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentResponse'
+        '401':
+          description: Enrollment code is invalid, expired, or already used.
+        '422':
+          description: Request validation failed.
+        '429':
+          description: Too many enrollment attempts.
+  /devices/heartbeat:
+    post:
+      tags: [Device heartbeat]
+      summary: Submit the latest tablet status
+      operationId: submitDeviceHeartbeat
+      security:
+        - deviceBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatRequest'
+            example:
+              deviceId: "6c0f7f55-8c52-4e58-a93e-8c5c2d1c1b18"
+              manufacturer: "HUAWEI"
+              model: "AGS-L09"
+              androidRelease: "7.0"
+              sdkInt: 24
+              batteryPercent: 76
+              batteryTemperatureC: 31.4
+              batteryHealth: "good"
+              charging: false
+              powerSource: "battery"
+              enrollmentMode: "standard"
+              appVersion: "1.0"
+              reportedAt: "2026-12-24T09:00:00Z"
+      responses:
+        '200':
+          description: Heartbeat accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeartbeatResponse'
+        '401':
+          description: Missing, invalid, revoked, or disabled device token.
+        '422':
+          description: Request validation failed.
+        '429':
+          description: Rate limit exceeded.
+components:
+  securitySchemes:
+    deviceBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque device token
+  schemas:
+    EnrollmentRequest:
+      type: object
+      additionalProperties: false
+      required: [enrollmentCode, deviceId, manufacturer, model, androidRelease, sdkInt, appVersion]
+      properties:
+        enrollmentCode:
+          type: string
+          minLength: 8
+          maxLength: 128
+        deviceId:
+          type: string
+          format: uuid
+        manufacturer:
+          type: string
+          maxLength: 80
+        model:
+          type: string
+          maxLength: 120
+        androidRelease:
+          type: string
+          maxLength: 32
+        sdkInt:
+          type: integer
+          minimum: 24
+        appVersion:
+          type: string
+          maxLength: 32
+    EnrollmentResponse:
+      type: object
+      additionalProperties: false
+      required: [deviceId, accessToken, heartbeatIntervalSeconds, serverTime]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        accessToken:
+          type: string
+          description: One-time returned opaque token. Store securely on the tablet; never display it again.
+        heartbeatIntervalSeconds:
+          type: integer
+          minimum: 60
+          maximum: 3600
+        serverTime:
+          type: string
+          format: date-time
+    HeartbeatRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - deviceId
+        - manufacturer
+        - model
+        - androidRelease
+        - sdkInt
+        - batteryPercent
+        - charging
+        - powerSource
+        - enrollmentMode
+        - appVersion
+        - reportedAt
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        manufacturer:
+          type: string
+          maxLength: 80
+        model:
+          type: string
+          maxLength: 120
+        androidRelease:
+          type: string
+          maxLength: 32
+        sdkInt:
+          type: integer
+          minimum: 24
+        batteryPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        batteryTemperatureC:
+          type: number
+          minimum: -40
+          maximum: 150
+        batteryHealth:
+          type: string
+          enum: [unknown, good, overheat, dead, over_voltage, failure, cold]
+        charging:
+          type: boolean
+        powerSource:
+          type: string
+          enum: [battery, ac, usb, wireless, unknown]
+        enrollmentMode:
+          type: string
+          enum: [standard, device_owner]
+        appVersion:
+          type: string
+          maxLength: 32
+        reportedAt:
+          type: string
+          format: date-time
+    HeartbeatResponse:
+      type: object
+      additionalProperties: false
+      required: [accepted, heartbeatIntervalSeconds, serverTime]
+      properties:
+        accepted:
+          type: boolean
+          const: true
+        heartbeatIntervalSeconds:
+          type: integer
+          minimum: 60
+          maximum: 3600
+        serverTime:
+          type: string
+          format: date-time
