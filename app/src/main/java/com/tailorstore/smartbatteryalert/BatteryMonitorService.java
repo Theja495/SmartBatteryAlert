@@ -133,7 +133,8 @@ public class BatteryMonitorService extends Service {
             LinearLayout panel=new LinearLayout(this);
             panel.setOrientation(LinearLayout.VERTICAL);
             panel.setGravity(Gravity.CENTER_HORIZONTAL);
-            panel.setPadding(24,24,24,24);
+            int density=(int)getResources().getDisplayMetrics().density;
+            panel.setPadding(20*density,20*density,20*density,20*density);
             panel.setBackgroundColor(0xff183b2b);
 
             TextView heading=new TextView(this);
@@ -163,17 +164,20 @@ public class BatteryMonitorService extends Service {
             Button close=new Button(this);
             close.setText("DISMISS ALARM");
             close.setTextSize(19);
-            LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(-1,64);
-            buttonParams.topMargin=16;
+            LinearLayout.LayoutParams buttonParams=new LinearLayout.LayoutParams(-1,64*density);
+            buttonParams.topMargin=12*density;
+            close.setMinHeight(56*density);
+            close.setAllCaps(true);
             panel.addView(close,buttonParams);
             close.setOnClickListener(v->dismissCurrentAlert());
 
             FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                (int)(getResources().getDisplayMetrics().heightPixels*0.72f),
+                (int)(getResources().getDisplayMetrics().heightPixels*0.82f),
                 Gravity.CENTER);
-            int margin=(int)(12*getResources().getDisplayMetrics().density);
-            panelParams.setMargins(margin,margin,margin,margin);
+            int margin=12*density;
+            // Reserve space for Android's bottom navigation area.
+            panelParams.setMargins(margin,margin,margin,margin+48*density);
             backdrop.addView(panel,panelParams);
 
             int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
